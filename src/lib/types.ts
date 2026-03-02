@@ -59,6 +59,10 @@ export interface Settings {
     monitoring?: {
         heartbeat_interval?: number;
     };
+    server?: {
+        cors_origins?: string[];
+        api_key?: string;
+    };
 }
 
 export interface MessageData {
