@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Hono } from 'hono';
 import { Conversation } from '../../lib/types';
 import { log } from '../../lib/logging';
@@ -69,7 +70,7 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
             return c.json({ error: 'channel, sender, and message are required' }, 400);
         }
 
-        const messageId = `proactive_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const messageId = `proactive_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
         enqueueResponse({
             channel,
             sender,

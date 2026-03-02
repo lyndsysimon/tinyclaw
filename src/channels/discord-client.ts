@@ -237,7 +237,7 @@ client.on(Events.MessageCreate, async (message: Message) => {
         const sender = message.author.username;
 
         // Generate unique message ID
-        const messageId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
+        const messageId = `${Date.now()}_${require('crypto').randomBytes(4).toString('hex')}`;
 
         // Download any attachments
         const downloadedFiles: string[] = [];

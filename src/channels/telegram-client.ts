@@ -288,7 +288,7 @@ bot.on('message', async (msg: TelegramBot.Message) => {
         // Determine message text and any media files
         let messageText = msg.text || msg.caption || '';
         const downloadedFiles: string[] = [];
-        const queueMessageId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
+        const queueMessageId = `${Date.now()}_${require('crypto').randomBytes(4).toString('hex')}`;
 
         // Handle photo messages
         if (msg.photo && msg.photo.length > 0) {
