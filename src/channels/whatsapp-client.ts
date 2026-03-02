@@ -240,7 +240,7 @@ client.on('message_create', async (message: Message) => {
         }
 
         // Generate unique message ID
-        const messageId = `${Date.now()}_${Math.random().toString(36).substring(7)}`;
+        const messageId = `${Date.now()}_${require('crypto').randomBytes(4).toString('hex')}`;
 
         // Download media if present
         if (hasMedia) {

@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { Hono } from 'hono';
 import { log, emitEvent } from '../../lib/logging';
 import { enqueueMessage } from '../../lib/db';
@@ -18,7 +19,7 @@ app.post('/api/message', async (c) => {
 
     const resolvedChannel = channel || 'api';
     const resolvedSender = sender || 'API';
-    const messageId = clientMessageId || `api_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const messageId = clientMessageId || `api_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
 
     // Prepend channel and sender context only when explicitly provided
     const fullMessage = (channel && sender) ? `[${channel}/${sender}]: ${message}` : message;
