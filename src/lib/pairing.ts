@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
+const PAIRING_CODE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
 export interface PairingPendingEntry {
     channel: string;
     senderId: string;
@@ -120,6 +122,9 @@ export function savePairingState(pairingFile: string, state: PairingState): void
 
 export function ensureSenderPaired(pairingFile: string, channel: string, senderId: string, sender: string): PairingCheckResult {
     const state = loadPairingState(pairingFile);
+    // Prune expired pending entries (older than TTL)
+    const now = Date.now();
+    state.pending = state.pending.filter(entry => (now - entry.createdAt) < PAIRING_CODE_TTL_MS);
     const senderKey = makeSenderKey(channel, senderId);
     const approvedMap = new Map<string, PairingApprovedEntry>(
         state.approved.map(entry => [makeSenderKey(entry.channel, entry.senderId), entry])
@@ -146,7 +151,6 @@ export function ensureSenderPaired(pairingFile: string, channel: string, senderI
     }
 
     const code = createUniqueCode(state);
-    const now = Date.now();
     state.pending.push({
         channel,
         senderId,
@@ -179,6 +183,8 @@ export function approvePairingCode(pairingFile: string, code: string): PairingAp
     }
 
     const state = loadPairingState(pairingFile);
+    const now = Date.now();
+    state.pending = state.pending.filter(entry => (now - entry.createdAt) < PAIRING_CODE_TTL_MS);
     const pendingIndex = state.pending.findIndex(entry => entry.code.toUpperCase() === normalizedCode);
     if (pendingIndex === -1) {
         return {
@@ -197,7 +203,7 @@ export function approvePairingCode(pairingFile: string, code: string): PairingAp
         channel: pending.channel,
         senderId: pending.senderId,
         sender: pending.sender,
-        approvedAt: Date.now(),
+        approvedAt: now,
         approvedCode: normalizedCode,
     };
 
