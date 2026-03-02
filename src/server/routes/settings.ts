@@ -12,11 +12,20 @@ export function mutateSettings(fn: (settings: Settings) => void): Settings {
     return settings;
 }
 
+/** Strip sensitive credentials before returning settings over the API. */
+function filterSensitiveSettings(settings: Settings): Settings {
+    const filtered = JSON.parse(JSON.stringify(settings)) as Settings;
+    if (filtered.channels?.discord) delete (filtered.channels.discord as Record<string, unknown>).bot_token;
+    if (filtered.channels?.telegram) delete (filtered.channels.telegram as Record<string, unknown>).bot_token;
+    if (filtered.server) delete (filtered.server as Record<string, unknown>).api_key;
+    return filtered;
+}
+
 const app = new Hono();
 
 // GET /api/settings
 app.get('/api/settings', (c) => {
-    return c.json(getSettings());
+    return c.json(filterSensitiveSettings(getSettings()));
 });
 
 // PUT /api/settings
