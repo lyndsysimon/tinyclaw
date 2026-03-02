@@ -6,6 +6,8 @@ import { SCRIPT_DIR, getSettings, getAgents } from '../../lib/config';
 import { log } from '../../lib/logging';
 import { mutateSettings } from './settings';
 
+const AGENT_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+
 const app = new Hono();
 
 // ── Agent workspace provisioning ─────────────────────────────────────────────
@@ -79,6 +81,9 @@ app.get('/api/agents', (c) => {
 // PUT /api/agents/:id
 app.put('/api/agents/:id', async (c) => {
     const agentId = c.req.param('id');
+    if (!AGENT_ID_RE.test(agentId)) {
+        return c.json({ error: 'Invalid agent id: must match ^[a-zA-Z0-9][a-zA-Z0-9_-]*$' }, 400);
+    }
     const body = await c.req.json() as Partial<AgentConfig>;
     if (!body.name || !body.provider || !body.model) {
         return c.json({ error: 'name, provider, and model are required' }, 400);
@@ -89,7 +94,12 @@ app.put('/api/agents/:id', async (c) => {
 
     const workspacePath = currentSettings.workspace?.path
         || path.join(require('os').homedir(), 'tinyclaw-workspace');
-    const workingDir = body.working_directory || path.join(workspacePath, agentId);
+    const rawWorkingDir = body.working_directory || path.join(workspacePath, agentId);
+    const workingDir = path.resolve(rawWorkingDir);
+    const resolvedWorkspace = path.resolve(workspacePath);
+    if (!workingDir.startsWith(resolvedWorkspace + path.sep) && workingDir !== resolvedWorkspace) {
+        return c.json({ error: 'working_directory must be within the workspace path' }, 400);
+    }
 
     const settings = mutateSettings(s => {
         if (!s.agents) s.agents = {};
@@ -125,6 +135,9 @@ app.put('/api/agents/:id', async (c) => {
 // DELETE /api/agents/:id
 app.delete('/api/agents/:id', (c) => {
     const agentId = c.req.param('id');
+    if (!AGENT_ID_RE.test(agentId)) {
+        return c.json({ error: 'Invalid agent id' }, 400);
+    }
     const settings = getSettings();
     if (!settings.agents?.[agentId]) {
         return c.json({ error: `agent '${agentId}' not found` }, 404);
