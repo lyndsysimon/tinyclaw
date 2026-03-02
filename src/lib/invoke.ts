@@ -6,10 +6,27 @@ import { SCRIPT_DIR, resolveClaudeModel, resolveCodexModel, resolveOpenCodeModel
 import { log } from './logging';
 import { ensureAgentDirectory, updateAgentTeammates } from './agent';
 
+const ENV_ALLOWLIST = [
+    'PATH', 'HOME', 'SHELL', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE',
+    'TERM', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'TINYCLAW_HOME',
+    'TINYCLAW_API_PORT', 'NODE_PATH', 'NODE_ENV', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
+];
+
+function buildSubprocessEnv(): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {};
+    for (const key of ENV_ALLOWLIST) {
+        if (process.env[key] !== undefined) env[key] = process.env[key];
+    }
+    // Include OPENCODE_* vars
+    for (const [key, val] of Object.entries(process.env)) {
+        if (key.startsWith('OPENCODE_')) env[key] = val;
+    }
+    return env;
+}
+
 export async function runCommand(command: string, args: string[], cwd?: string): Promise<string> {
     return new Promise((resolve, reject) => {
-        const env = { ...process.env };
-        delete env.CLAUDECODE;
+        const env = buildSubprocessEnv();
 
         const child = spawn(command, args, {
             cwd: cwd || SCRIPT_DIR,
