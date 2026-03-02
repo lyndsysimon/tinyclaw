@@ -1,9 +1,16 @@
 import fs from 'fs';
 import { LOG_FILE } from './config';
 
+/** Strip newlines and ANSI escape sequences from user-supplied content before logging. */
+function sanitizeLogMessage(message: string): string {
+    // eslint-disable-next-line no-control-regex
+    return message.replace(/\x1b\[[0-9;]*m/g, '').replace(/[\r\n]/g, ' ');
+}
+
 export function log(level: string, message: string): void {
     const timestamp = new Date().toISOString();
-    const logMessage = `[${timestamp}] [${level}] ${message}\n`;
+    const safe = sanitizeLogMessage(message);
+    const logMessage = `[${timestamp}] [${level}] ${safe}\n`;
     console.log(logMessage.trim());
     fs.appendFileSync(LOG_FILE, logMessage);
 }
