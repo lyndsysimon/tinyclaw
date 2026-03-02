@@ -71,11 +71,10 @@ function makeSenderKey(channel: string, senderId: string): string {
 }
 
 function randomPairingCode(): string {
-    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const bytes = crypto.randomBytes(8);
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 32 chars = 2^5, no bias
     let code = '';
-    for (let i = 0; i < bytes.length; i += 1) {
-        code += alphabet[bytes[i] % alphabet.length];
+    for (let i = 0; i < 8; i++) {
+        code += alphabet[crypto.randomInt(alphabet.length)];
     }
     return code;
 }
