@@ -65,22 +65,56 @@ function buildUniqueFilePath(dir: string, preferredName: string): string {
     return candidate;
 }
 
-// Download a file from URL to local path
-function downloadFile(url: string, destPath: string): Promise<void> {
+const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
+
+// Download a file from URL to local path with redirect limits, size cap, and scheme safety
+function downloadFile(url: string, destPath: string, maxRedirects = 5): Promise<void> {
     return new Promise((resolve, reject) => {
+        const isHttps = url.startsWith('https');
+        if (!url.startsWith('http://') && !url.startsWith('https://')) {
+            return reject(new Error(`Unsupported URL scheme: ${url}`));
+        }
         const file = fs.createWriteStream(destPath);
-        const request = (url.startsWith('https') ? https.get(url, handleResponse) : http.get(url, handleResponse));
+        const request = (isHttps ? https.get(url, handleResponse) : http.get(url, handleResponse));
 
         function handleResponse(response: http.IncomingMessage): void {
             if (response.statusCode === 301 || response.statusCode === 302) {
                 const redirectUrl = response.headers.location;
-                if (redirectUrl) {
-                    file.close();
-                    fs.unlinkSync(destPath);
-                    downloadFile(redirectUrl, destPath).then(resolve).catch(reject);
-                    return;
+                file.close();
+                fs.unlink(destPath, () => {});
+                if (!redirectUrl) {
+                    return reject(new Error('Redirect with no Location header'));
                 }
+                if (maxRedirects <= 0) {
+                    return reject(new Error('Too many redirects'));
+                }
+                // Reject HTTPS → HTTP downgrades
+                if (isHttps && redirectUrl.startsWith('http://')) {
+                    return reject(new Error('Redirect from HTTPS to HTTP is not allowed'));
+                }
+                if (!redirectUrl.startsWith('http://') && !redirectUrl.startsWith('https://')) {
+                    return reject(new Error(`Unsupported redirect scheme: ${redirectUrl}`));
+                }
+                downloadFile(redirectUrl, destPath, maxRedirects - 1).then(resolve).catch(reject);
+                return;
             }
+            const contentLength = parseInt(response.headers['content-length'] || '0', 10);
+            if (contentLength > MAX_DOWNLOAD_BYTES) {
+                response.destroy();
+                file.close();
+                fs.unlink(destPath, () => {});
+                return reject(new Error(`File too large: ${contentLength} bytes`));
+            }
+            let bytesReceived = 0;
+            response.on('data', (chunk: Buffer) => {
+                bytesReceived += chunk.length;
+                if (bytesReceived > MAX_DOWNLOAD_BYTES) {
+                    response.destroy();
+                    file.close();
+                    fs.unlink(destPath, () => {});
+                    reject(new Error('File exceeds maximum size during download'));
+                }
+            });
             response.pipe(file);
             file.on('finish', () => { file.close(); resolve(); });
         }
