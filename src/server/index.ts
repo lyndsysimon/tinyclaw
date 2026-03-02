@@ -14,6 +14,7 @@ import { RESPONSE_ALREADY_SENT } from '@hono/node-server/utils/response';
 import { Conversation } from '../lib/types';
 import { log } from '../lib/logging';
 import { addSSEClient, removeSSEClient } from './sse';
+import { getSettings } from '../lib/config';
 
 import messagesRoutes from './routes/messages';
 import agentsRoutes from './routes/agents';
@@ -39,7 +40,9 @@ export function startApiServer(
     const app = new Hono();
 
     // CORS middleware
-    app.use('/*', cors());
+    const settings = getSettings();
+    const corsOrigins = settings.server?.cors_origins ?? ['http://localhost:3000', 'http://localhost:3001'];
+    app.use('/*', cors({ origin: corsOrigins }));
 
     // Mount route modules
     app.route('/', messagesRoutes);
@@ -53,12 +56,14 @@ export function startApiServer(
 
     // SSE endpoint — needs raw Node.js response for streaming
     app.get('/api/events/stream', (c) => {
+        const origin = c.req.header('origin') || '';
+        const allowedOrigin = corsOrigins.includes(origin) ? origin : corsOrigins[0] ?? '';
         const nodeRes = (c.env as { outgoing: http.ServerResponse }).outgoing;
         nodeRes.writeHead(200, {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',
             'Connection': 'keep-alive',
-            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Origin': allowedOrigin,
         });
         nodeRes.write(`event: connected\ndata: ${JSON.stringify({ timestamp: Date.now() })}\n\n`);
         addSSEClient(nodeRes);
