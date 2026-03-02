@@ -261,7 +261,7 @@ client.on('message_create', async (message: Message) => {
 
         log('INFO', `📱 Message from ${sender}: ${messageText.substring(0, 50)}${downloadedFiles.length > 0 ? ` [+${downloadedFiles.length} file(s)]` : ''}...`);
 
-        const pairing = ensureSenderPaired(PAIRING_FILE, 'whatsapp', message.from, sender);
+        const pairing = await ensureSenderPaired(PAIRING_FILE, 'whatsapp', message.from, sender);
         if (!pairing.approved && pairing.code) {
             if (pairing.isNewPending) {
                 log('INFO', `Blocked unpaired WhatsApp sender ${sender} (${message.from}) with code ${pairing.code}`);

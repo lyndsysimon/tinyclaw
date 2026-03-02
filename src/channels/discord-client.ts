@@ -261,7 +261,7 @@ client.on(Events.MessageCreate, async (message: Message) => {
 
         log('INFO', `Message from ${sender}: ${messageText.substring(0, 50)}${downloadedFiles.length > 0 ? ` [+${downloadedFiles.length} file(s)]` : ''}...`);
 
-        const pairing = ensureSenderPaired(PAIRING_FILE, 'discord', message.author.id, sender);
+        const pairing = await ensureSenderPaired(PAIRING_FILE, 'discord', message.author.id, sender);
         if (!pairing.approved && pairing.code) {
             if (pairing.isNewPending) {
                 log('INFO', `Blocked unpaired Discord sender ${sender} (${message.author.id}) with code ${pairing.code}`);

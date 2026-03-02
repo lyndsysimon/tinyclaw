@@ -2,6 +2,31 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 
+const PAIRING_CODE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+const LOCK_RETRIES = 5;
+const LOCK_RETRY_DELAY_MS = 100;
+
+function sleep(ms: number): Promise<void> {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function acquireLock(lockFile: string): Promise<boolean> {
+    for (let i = 0; i < LOCK_RETRIES; i++) {
+        try {
+            fs.openSync(lockFile, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY);
+            return true;
+        } catch {
+            if (i < LOCK_RETRIES - 1) await sleep(LOCK_RETRY_DELAY_MS);
+        }
+    }
+    return false;
+}
+
+function releaseLock(lockFile: string): void {
+    try { fs.unlinkSync(lockFile); } catch { /* ignore */ }
+}
+
 export interface PairingPendingEntry {
     channel: string;
     senderId: string;
@@ -118,49 +143,57 @@ export function savePairingState(pairingFile: string, state: PairingState): void
     fs.renameSync(tmp, pairingFile);
 }
 
-export function ensureSenderPaired(pairingFile: string, channel: string, senderId: string, sender: string): PairingCheckResult {
-    const state = loadPairingState(pairingFile);
-    const senderKey = makeSenderKey(channel, senderId);
-    const approvedMap = new Map<string, PairingApprovedEntry>(
-        state.approved.map(entry => [makeSenderKey(entry.channel, entry.senderId), entry])
-    );
-    const existingApproved = approvedMap.get(senderKey);
-    if (existingApproved) {
-        if (existingApproved.sender !== sender) {
-            existingApproved.sender = sender;
-            savePairingState(pairingFile, state);
+export async function ensureSenderPaired(pairingFile: string, channel: string, senderId: string, sender: string): Promise<PairingCheckResult> {
+    const lockFile = `${pairingFile}.lock`;
+    const locked = await acquireLock(lockFile);
+    try {
+        const state = loadPairingState(pairingFile);
+        // Prune expired pending entries (older than TTL)
+        const now = Date.now();
+        state.pending = state.pending.filter(entry => (now - entry.createdAt) < PAIRING_CODE_TTL_MS);
+        const senderKey = makeSenderKey(channel, senderId);
+        const approvedMap = new Map<string, PairingApprovedEntry>(
+            state.approved.map(entry => [makeSenderKey(entry.channel, entry.senderId), entry])
+        );
+        const existingApproved = approvedMap.get(senderKey);
+        if (existingApproved) {
+            if (existingApproved.sender !== sender) {
+                existingApproved.sender = sender;
+                savePairingState(pairingFile, state);
+            }
+            return { approved: true };
         }
-        return { approved: true };
-    }
 
-    const existingPending = state.pending.find(entry => entry.channel === channel && entry.senderId === senderId);
-    if (existingPending) {
-        existingPending.lastSeenAt = Date.now();
-        existingPending.sender = sender;
+        const existingPending = state.pending.find(entry => entry.channel === channel && entry.senderId === senderId);
+        if (existingPending) {
+            existingPending.lastSeenAt = now;
+            existingPending.sender = sender;
+            savePairingState(pairingFile, state);
+            return {
+                approved: false,
+                code: existingPending.code,
+                isNewPending: false,
+            };
+        }
+
+        const code = createUniqueCode(state);
+        state.pending.push({
+            channel,
+            senderId,
+            sender,
+            code,
+            createdAt: now,
+            lastSeenAt: now,
+        });
         savePairingState(pairingFile, state);
         return {
             approved: false,
-            code: existingPending.code,
-            isNewPending: false,
+            code,
+            isNewPending: true,
         };
+    } finally {
+        if (locked) releaseLock(lockFile);
     }
-
-    const code = createUniqueCode(state);
-    const now = Date.now();
-    state.pending.push({
-        channel,
-        senderId,
-        sender,
-        code,
-        createdAt: now,
-        lastSeenAt: now,
-    });
-    savePairingState(pairingFile, state);
-    return {
-        approved: false,
-        code,
-        isNewPending: true,
-    };
 }
 
 export interface PairingApproveResult {
@@ -169,7 +202,7 @@ export interface PairingApproveResult {
     entry?: PairingApprovedEntry;
 }
 
-export function approvePairingCode(pairingFile: string, code: string): PairingApproveResult {
+export async function approvePairingCode(pairingFile: string, code: string): Promise<PairingApproveResult> {
     const normalizedCode = code.trim().toUpperCase();
     if (!normalizedCode) {
         return {
@@ -178,38 +211,46 @@ export function approvePairingCode(pairingFile: string, code: string): PairingAp
         };
     }
 
-    const state = loadPairingState(pairingFile);
-    const pendingIndex = state.pending.findIndex(entry => entry.code.toUpperCase() === normalizedCode);
-    if (pendingIndex === -1) {
-        return {
-            ok: false,
-            reason: `Pairing code not found: ${normalizedCode}`,
+    const lockFile = `${pairingFile}.lock`;
+    const locked = await acquireLock(lockFile);
+    try {
+        const state = loadPairingState(pairingFile);
+        const now = Date.now();
+        state.pending = state.pending.filter(entry => (now - entry.createdAt) < PAIRING_CODE_TTL_MS);
+        const pendingIndex = state.pending.findIndex(entry => entry.code.toUpperCase() === normalizedCode);
+        if (pendingIndex === -1) {
+            return {
+                ok: false,
+                reason: `Pairing code not found: ${normalizedCode}`,
+            };
+        }
+
+        const pending = state.pending[pendingIndex];
+        state.pending.splice(pendingIndex, 1);
+
+        const existingApprovedIndex = state.approved.findIndex(
+            entry => entry.channel === pending.channel && entry.senderId === pending.senderId
+        );
+        const approvedEntry: PairingApprovedEntry = {
+            channel: pending.channel,
+            senderId: pending.senderId,
+            sender: pending.sender,
+            approvedAt: now,
+            approvedCode: normalizedCode,
         };
+
+        if (existingApprovedIndex >= 0) {
+            state.approved[existingApprovedIndex] = approvedEntry;
+        } else {
+            state.approved.push(approvedEntry);
+        }
+
+        savePairingState(pairingFile, state);
+        return {
+            ok: true,
+            entry: approvedEntry,
+        };
+    } finally {
+        if (locked) releaseLock(lockFile);
     }
-
-    const pending = state.pending[pendingIndex];
-    state.pending.splice(pendingIndex, 1);
-
-    const existingApprovedIndex = state.approved.findIndex(
-        entry => entry.channel === pending.channel && entry.senderId === pending.senderId
-    );
-    const approvedEntry: PairingApprovedEntry = {
-        channel: pending.channel,
-        senderId: pending.senderId,
-        sender: pending.sender,
-        approvedAt: Date.now(),
-        approvedCode: normalizedCode,
-    };
-
-    if (existingApprovedIndex >= 0) {
-        state.approved[existingApprovedIndex] = approvedEntry;
-    } else {
-        state.approved.push(approvedEntry);
-    }
-
-    savePairingState(pairingFile, state);
-    return {
-        ok: true,
-        entry: approvedEntry,
-    };
 }
