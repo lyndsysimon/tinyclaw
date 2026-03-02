@@ -6,6 +6,7 @@
  */
 
 import Database from 'better-sqlite3';
+import fs from 'fs';
 import path from 'path';
 import { EventEmitter } from 'events';
 import { TINYCLAW_HOME } from './config';
@@ -85,7 +86,11 @@ export const queueEvents = new EventEmitter();
 export function initQueueDb(): void {
     if (db) return;
 
+    const isNew = !fs.existsSync(QUEUE_DB_PATH);
     db = new Database(QUEUE_DB_PATH);
+    if (isNew) {
+        try { fs.chmodSync(QUEUE_DB_PATH, 0o600); } catch { /* ignore */ }
+    }
     db.pragma('journal_mode = WAL');
     db.pragma('busy_timeout = 5000');
 
