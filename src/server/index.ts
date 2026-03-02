@@ -53,7 +53,16 @@ export function startApiServer(
 
     // SSE endpoint — needs raw Node.js response for streaming
     app.get('/api/events/stream', (c) => {
+        const clientIp = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
+            || (c.env as { incoming?: { socket?: { remoteAddress?: string } } }).incoming?.socket?.remoteAddress
+            || '';
         const nodeRes = (c.env as { outgoing: http.ServerResponse }).outgoing;
+        // Check SSE connection limits before accepting
+        if (!addSSEClient(nodeRes, clientIp)) {
+            nodeRes.writeHead(503, { 'Content-Type': 'application/json' });
+            nodeRes.end(JSON.stringify({ error: 'Too many SSE connections' }));
+            return RESPONSE_ALREADY_SENT;
+        }
         nodeRes.writeHead(200, {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',
@@ -61,7 +70,6 @@ export function startApiServer(
             'Access-Control-Allow-Origin': '*',
         });
         nodeRes.write(`event: connected\ndata: ${JSON.stringify({ timestamp: Date.now() })}\n\n`);
-        addSSEClient(nodeRes);
         nodeRes.on('close', () => removeSSEClient(nodeRes));
         return RESPONSE_ALREADY_SENT;
     });
