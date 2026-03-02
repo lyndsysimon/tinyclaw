@@ -6,6 +6,11 @@ import {
     enqueueResponse, getDeadMessages, retryDeadMessage, deleteDeadMessage,
 } from '../../lib/db';
 
+function safeJsonParse(json: string | null | undefined): unknown {
+    if (!json) return undefined;
+    try { return JSON.parse(json); } catch { return undefined; }
+}
+
 export function createQueueRoutes(conversations: Map<string, Conversation>) {
     const app = new Hono();
 
@@ -34,7 +39,7 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
             timestamp: r.created_at,
             messageId: r.message_id,
             agent: r.agent,
-            files: r.files ? JSON.parse(r.files) : undefined,
+            files: safeJsonParse(r.files),
         })));
     });
 
@@ -52,8 +57,8 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
             originalMessage: r.original_message,
             messageId: r.message_id,
             agent: r.agent,
-            files: r.files ? JSON.parse(r.files) : undefined,
-            metadata: r.metadata ? JSON.parse(r.metadata) : undefined,
+            files: safeJsonParse(r.files),
+            metadata: safeJsonParse(r.metadata),
         })));
     });
 
