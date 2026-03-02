@@ -6,6 +6,9 @@ import {
     enqueueResponse, getDeadMessages, retryDeadMessage, deleteDeadMessage,
 } from '../../lib/db';
 
+const KNOWN_CHANNELS = ['telegram', 'discord', 'whatsapp', 'api'];
+const MAX_MESSAGE_LENGTH = 50000;
+
 export function createQueueRoutes(conversations: Map<string, Conversation>) {
     const app = new Hono();
 
@@ -69,6 +72,13 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
             return c.json({ error: 'channel, sender, and message are required' }, 400);
         }
 
+        if (!KNOWN_CHANNELS.includes(channel)) {
+            return c.json({ error: `channel must be one of: ${KNOWN_CHANNELS.join(', ')}` }, 400);
+        }
+        if (message.length > MAX_MESSAGE_LENGTH) {
+            return c.json({ error: `message exceeds maximum length of ${MAX_MESSAGE_LENGTH}` }, 400);
+        }
+
         const messageId = `proactive_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         enqueueResponse({
             channel,
@@ -88,6 +98,7 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
     // POST /api/responses/:id/ack
     app.post('/api/responses/:id/ack', (c) => {
         const id = parseInt(c.req.param('id'), 10);
+        if (isNaN(id)) return c.json({ error: 'invalid id' }, 400);
         ackResponse(id);
         return c.json({ ok: true });
     });
@@ -100,6 +111,7 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
     // POST /api/queue/dead/:id/retry
     app.post('/api/queue/dead/:id/retry', (c) => {
         const id = parseInt(c.req.param('id'), 10);
+        if (isNaN(id)) return c.json({ error: 'invalid id' }, 400);
         const ok = retryDeadMessage(id);
         if (!ok) return c.json({ error: 'dead message not found' }, 404);
         log('INFO', `[API] Dead message ${id} retried`);
@@ -109,6 +121,7 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
     // DELETE /api/queue/dead/:id
     app.delete('/api/queue/dead/:id', (c) => {
         const id = parseInt(c.req.param('id'), 10);
+        if (isNaN(id)) return c.json({ error: 'invalid id' }, 400);
         const ok = deleteDeadMessage(id);
         if (!ok) return c.json({ error: 'dead message not found' }, 404);
         log('INFO', `[API] Dead message ${id} deleted`);
