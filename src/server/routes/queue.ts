@@ -23,7 +23,7 @@ export function createQueueRoutes(conversations: Map<string, Conversation>) {
 
     // GET /api/responses
     app.get('/api/responses', (c) => {
-        const limit = parseInt(c.req.query('limit') || '20', 10);
+        const limit = Math.min(Math.max(parseInt(c.req.query('limit') || '20', 10) || 20, 1), 1000);
         const responses = getRecentResponses(limit);
         return c.json(responses.map(r => ({
             channel: r.channel,
