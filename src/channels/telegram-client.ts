@@ -355,7 +355,7 @@ bot.on('message', async (msg: TelegramBot.Message) => {
 
         log('INFO', `Message from ${sender}: ${messageText.substring(0, 50)}${downloadedFiles.length > 0 ? ` [+${downloadedFiles.length} file(s)]` : ''}...`);
 
-        const pairing = ensureSenderPaired(PAIRING_FILE, 'telegram', senderId, sender);
+        const pairing = await ensureSenderPaired(PAIRING_FILE, 'telegram', senderId, sender);
         if (!pairing.approved && pairing.code) {
             if (pairing.isNewPending) {
                 log('INFO', `Blocked unpaired Telegram sender ${sender} (${senderId}) with code ${pairing.code}`);
